@@ -194,6 +194,7 @@ h2 { color: var(--ink); font-size: 21px; font-weight: 620; letter-spacing: -.025
 .rain-summary svg, .heavy-rain-alert svg { flex: 0 0 auto; margin-top: 1px; }
 .rain-summary p, .heavy-rain-alert p { display: grid; gap: 2px; }
 .rain-summary strong, .heavy-rain-alert strong { color: var(--ink); }
+.rain-summary .rain-chance-guidance { color: var(--muted); font-size: 9px; line-height: 1.4; }
 .mobile-rain-alert { margin: 0 0 12px; }
 .daily-list { margin-top: 10px; }
 .day-item { align-items: center; border-bottom: 1px solid var(--line); column-gap: 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding: 11px 0; }
@@ -202,8 +203,17 @@ h2 { color: var(--ink); font-size: 21px; font-weight: 620; letter-spacing: -.025
 .day-rain-chance { display: grid; gap: 3px; justify-items: start; }
 .day-weather small { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .day-weather .day-rain-time { font-size: 10px; }
-.day-weather .rain-probability { background: rgba(255, 50, 65, .18); border-radius: 4px; color: #ff4d5a; font-size: 12px; font-weight: 750; padding: 4px 6px; }
-.day-weather.high-rain .rain-probability { background: rgba(255, 50, 65, .25); color: #ff3547; }
+.day-weather .rain-probability { background: rgba(255, 255, 255, .08); border-radius: 4px; color: #fff; font-size: 12px; font-weight: 750; padding: 4px 6px; }
+.rain-risk-low { color: #fff; }
+.rain-risk-medium { color: #ff9a9f; }
+.rain-risk-high { color: #ff3547; }
+.day-weather .rain-probability.rain-risk-low { background: rgba(255, 255, 255, .08); color: #fff; }
+.day-weather .rain-probability.rain-risk-medium { background: rgba(255, 50, 65, .14); color: #ff9a9f; }
+.day-weather .rain-probability.rain-risk-high { background: rgba(255, 50, 65, .25); color: #ff3547; }
+.day-weather .rain-risk-label { color: inherit; font-size: 9px; font-weight: 650; line-height: 1.2; }
+.hour-item .rain-risk-low, .rain-summary .rain-risk-low, .heavy-rain-alert .rain-risk-low { color: #fff; }
+.hour-item .rain-risk-medium, .rain-summary .rain-risk-medium, .heavy-rain-alert .rain-risk-medium { color: #ff9a9f; }
+.hour-item .rain-risk-high, .rain-summary .rain-risk-high, .heavy-rain-alert .rain-risk-high { color: #ff3547; }
 .day-item strong { color: var(--ink); font-size: 12px; font-weight: 570; text-align: right; white-space: nowrap; }
 .skeleton-block { display: grid; gap: 10px; }
 .skeleton-block span { animation: shimmer 1.4s infinite; background: linear-gradient(90deg, var(--surface-raised), #23334a, var(--surface-raised)); background-size: 200% 100%; border-radius: 6px; height: 42px; }
@@ -276,6 +286,9 @@ h2 { color: var(--ink); font-size: 21px; font-weight: 620; letter-spacing: -.025
 .tv-mode .tv-weather-rain span { color: var(--ink); }
 .tv-mode .tv-weather-rain svg { height: 15px; width: 15px; }
 .tv-mode .tv-weather-rain strong { font-size: 15px; margin-left: auto; }
+.tv-mode .tv-weather-rain strong.rain-risk-low { color: #fff; }
+.tv-mode .tv-weather-rain strong.rain-risk-medium { color: #ff9a9f; }
+.tv-mode .tv-weather-rain strong.rain-risk-high { color: #ff3547; }
 .tv-mode .metric-grid { gap: 0 6px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tv-mode .metric { align-items: center; gap: 5px; min-height: 43px; padding: 4px 3px 4px 0; }
 .tv-mode .metric:not(:nth-child(3n+1)) { border-left: 1px solid var(--line); padding-left: 6px; }
@@ -719,6 +732,12 @@ footer strong { color: var(--teal-dark); font-size: 11px; }
 .android-app.theme-light .current-weather { background: #f1f7f7; border-color: rgba(8, 127, 130, .2); }
 .android-app.theme-light .hour-item,
 .android-app.theme-light .currency-row { background: #f6f8fa; border-color: var(--line); }
+.android-app.theme-light .rain-risk-low { color: #344054; }
+.android-app.theme-light .rain-risk-medium { color: #a33b49; }
+.android-app.theme-light .rain-risk-high { color: #c21f36; }
+.android-app.theme-light .day-weather .rain-probability.rain-risk-low { background: rgba(23, 32, 51, .08); color: #344054; }
+.android-app.theme-light .day-weather .rain-probability.rain-risk-medium { background: rgba(163, 59, 73, .1); color: #a33b49; }
+.android-app.theme-light .day-weather .rain-probability.rain-risk-high { background: rgba(194, 31, 54, .12); color: #c21f36; }
 .android-app.theme-light .mobile-tv-toggle { background: #f4f8f8; border-color: rgba(8, 127, 130, .25); }
 .android-app.theme-light .mobile-auto-update { background: #e9f8ef; border-color: #b7e5c7; color: #17653a; }
 .android-app.theme-light .news-error,

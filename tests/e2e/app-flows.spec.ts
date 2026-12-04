@@ -81,6 +81,17 @@ test('starts with the weather panel and lazily loads the news tab', async ({ pag
     .some((resource) => resource.name.includes('/src/NewsPanel.tsx')))).toBe(true)
 })
 
+test('resets the Android app scroll when switching tabs', async ({ page }) => {
+  const app = page.locator('main.android-app')
+  await app.evaluate((element) => { element.scrollTop = 500 })
+  await expect.poll(() => app.evaluate((element) => element.scrollTop)).toBe(500)
+
+  await page.getByRole('button', { name: 'Mais' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Mais' })).toBeVisible()
+  await expect.poll(() => app.evaluate((element) => element.scrollTop)).toBe(0)
+})
+
 test('keeps native weather notifications out of the web preview', async ({ page }) => {
   await page.getByRole('button', { name: 'Mais' }).click()
   await page.getByRole('button', { name: 'Personalização' }).click()
@@ -101,6 +112,50 @@ test('does not request INMET station data for the weather panel', async ({ page 
   expect(stationRequests).toBe(0)
 })
 
+test.describe('forecast times in a different device timezone', () => {
+  test.use({ timezoneId: 'Asia/Tokyo' })
+
+  test('shows upcoming hours using the forecast city time', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-10-30T16:30:00Z') })
+    await page.evaluate(() => localStorage.removeItem('hub-weather-v4:-23.550:-46.630'))
+    await page.route('https://api.open-meteo.com/**', (route) => route.fulfill({
+      json: { ...weatherResponse, current: { ...weatherResponse.current, time: '2026-10-30T09:30' } },
+    }))
+    await page.reload()
+
+    await expect(page.locator('.hour-item span').first()).toHaveText('10:00')
+  })
+})
+
+test('labels daily rain risk at the configured thresholds', async ({ page }) => {
+  const probabilities = [0, 50, 51, 70, 71, 100]
+  await expect(page.locator('.temperature')).toContainText('21')
+  const thresholdWeather = {
+      ...weatherResponse,
+      daily: { ...weatherResponse.daily, precipitation_probability_max: probabilities },
+  }
+  await page.evaluate((weather) => localStorage.setItem('hub-weather-v4:-23.550:-46.630', JSON.stringify({
+    timestamp: Date.now(),
+    value: { weather },
+  })), thresholdWeather)
+  await page.reload()
+
+  const expectedLabels = ['baixa', 'baixa', 'atenção', 'atenção', 'alta']
+  for (const [index, label] of expectedLabels.entries()) {
+    const day = page.locator('.day-item').nth(index)
+    await expect(day.locator('.rain-risk-label')).toHaveText(`Chance ${label}`)
+    await expect(day.locator('.rain-probability')).toHaveClass(new RegExp(`rain-risk-${index < 2 ? 'low' : index < 4 ? 'medium' : 'high'}`))
+  }
+})
+
+test('keeps low rain probabilities readable in the Android light theme', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('hub-mobile-preferences', JSON.stringify({ theme: 'light' })))
+  await page.reload()
+
+  await expect(page.locator('.hour-item small.rain-risk-low').first()).toHaveCSS('color', 'rgb(52, 64, 84)')
+  await expect(page.locator('.day-weather .rain-probability.rain-risk-low').first()).toHaveCSS('color', 'rgb(52, 64, 84)')
+})
+
 test('shows saved weather immediately while fetching a fresh forecast', async ({ page }) => {
   const cachedWeather = {
     ...weatherResponse,
@@ -110,14 +165,99 @@ test('shows saved weather immediately while fetching a fresh forecast', async ({
     timestamp: Date.now() - 10 * 60_000,
     value: { weather },
   })), cachedWeather)
+  let releaseForecast!: () => void
+  const forecastGate = new Promise<void>((resolve) => { releaseForecast = resolve })
   await page.route('https://api.open-meteo.com/**', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1200))
+    await forecastGate
     await route.fulfill({ json: weatherResponse })
   })
   await page.reload()
 
-  await expect(page.locator('.temperature')).toContainText('17')
+  try {
+    await expect(page.locator('.temperature')).toContainText('17')
+  } finally {
+    releaseForecast()
+  }
   await expect(page.locator('.temperature')).toContainText('21', { timeout: 5000 })
+})
+
+test('ignores malformed cached weather and fetches a valid forecast', async ({ page }) => {
+  await expect(page.locator('.temperature')).toContainText('21')
+  await page.evaluate(() => localStorage.setItem('hub-weather-v4:-23.550:-46.630', JSON.stringify({
+    timestamp: Date.now(),
+    value: null,
+  })))
+  await page.reload()
+
+  await expect(page.locator('.temperature')).toContainText('21')
+  await expect(page.locator('.weather-error-notice')).toHaveCount(0)
+})
+
+test('does not overlap currency requests when the provider is slow', async ({ page }) => {
+  await expect(page.locator('.currency-updated')).toBeVisible()
+  await page.evaluate(() => sessionStorage.removeItem('hub-currency'))
+  let requests = 0
+  let releaseQuotes!: () => void
+  const quoteGate = new Promise<void>((resolve) => { releaseQuotes = resolve })
+  await page.route('https://economia.awesomeapi.com.br/**', async (route) => {
+    requests += 1
+    await quoteGate
+    await route.fulfill({ json: {
+      USDBRL: { code: 'USD', name: 'Dólar', bid: '5.00', ask: '5.01', pctChange: '0.20', create_date: new Date().toISOString() },
+      EURBRL: { code: 'EUR', name: 'Euro', bid: '5.50', ask: '5.51', pctChange: '0.10', create_date: new Date().toISOString() },
+    } })
+  })
+  await page.clock.install({ time: new Date() })
+  await page.reload()
+  await expect.poll(() => requests).toBe(1)
+  await page.clock.fastForward(120000)
+  expect(requests).toBe(1)
+  releaseQuotes()
+  await expect(page.locator('.currency-updated')).toBeVisible()
+})
+
+test('pauses currency polling while the page is hidden', async ({ page }) => {
+  await page.evaluate(() => sessionStorage.removeItem('hub-currency'))
+  await page.goto('about:blank')
+  let requests = 0
+  await page.route('https://economia.awesomeapi.com.br/**', (route) => {
+    requests += 1
+    return route.fulfill({ json: {
+      USDBRL: { code: 'USD', name: 'Dólar', bid: '5.00', ask: '5.01', pctChange: '0.20', create_date: new Date().toISOString() },
+      EURBRL: { code: 'EUR', name: 'Euro', bid: '5.50', ask: '5.51', pctChange: '0.10', create_date: new Date().toISOString() },
+    } })
+  })
+  await page.clock.install({ time: new Date() })
+  await page.addInitScript(() => {
+    let visibility: DocumentVisibilityState = 'hidden'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+    Object.defineProperty(window, 'setTestVisibility', {
+      value: (next: DocumentVisibilityState) => {
+        visibility = next
+        document.dispatchEvent(new Event('visibilitychange'))
+      },
+    })
+  })
+  await page.goto('/?androidPreview=1')
+  await page.getByRole('heading', { name: 'Clima agora' }).waitFor()
+  await page.clock.fastForward(120000)
+  expect(requests).toBe(0)
+
+  await page.evaluate(() => (window as unknown as { setTestVisibility: (state: DocumentVisibilityState) => void }).setTestVisibility('visible'))
+  await expect.poll(() => requests).toBe(1)
+  await expect(page.locator('.currency-updated')).toBeVisible()
+})
+
+test('shows unavailable currency state when the provider returns malformed data', async ({ page }) => {
+  await expect(page.locator('.currency-updated')).toBeVisible()
+  await page.evaluate(() => sessionStorage.removeItem('hub-currency'))
+  await page.route('https://economia.awesomeapi.com.br/**', (route) => route.fulfill({
+    json: { USDBRL: { code: 'USD', bid: 'invalid' }, EURBRL: null },
+  }))
+  await page.reload()
+
+  await expect(page.locator('.currency-error')).toBeVisible()
+  await expect(page.locator('.currency-row')).toHaveCount(0)
 })
 
 test('uses the Worker forecast fallback when Open-Meteo cannot be reached', async ({ page }) => {
@@ -132,6 +272,23 @@ test('uses the Worker forecast fallback when Open-Meteo cannot be reached', asyn
 
   await expect(page.locator('.temperature')).toContainText('21')
   await expect(page.locator('.weather-error-notice')).toHaveCount(0)
+  expect(forecastRequests).toBeGreaterThan(0)
+})
+
+test('uses the Worker fallback when Open-Meteo returns an incomplete forecast', async ({ page }) => {
+  let forecastRequests = 0
+  await expect(page.locator('.temperature')).toContainText('21')
+  await page.route('https://api.open-meteo.com/**', (route) => route.fulfill({
+    json: { current: { temperature_2m: 24, time: '2026-10-30T09:00' }, hourly: { time: [] }, daily: { time: [] } },
+  }))
+  await page.route('https://hub-principal-news-api.hub-principal-fadoco.workers.dev/forecast**', (route) => {
+    forecastRequests += 1
+    return route.fulfill({ json: weatherResponse })
+  })
+  await page.evaluate(() => localStorage.removeItem('hub-weather-v4:-23.550:-46.630'))
+  await page.reload()
+
+  await expect(page.locator('.temperature')).toContainText('21')
   expect(forecastRequests).toBeGreaterThan(0)
 })
 

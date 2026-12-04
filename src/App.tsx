@@ -32,7 +32,7 @@ type CitySuggestion = {
   longitude: number
   searchKey: string
 }
-type WeatherData = { current: Record<string, number | string>; hourly: { time: string[]; temperature_2m: number[]; precipitation: number[]; precipitation_probability: number[]; weather_code: number[] }; daily: { time: string[]; weather_code: number[]; precipitation_probability_max: number[]; temperature_2m_max: number[]; temperature_2m_min: number[]; sunrise: string[]; sunset: string[] } }
+type WeatherData = { timezone?: string; current: Record<string, number | string>; hourly: { time: string[]; temperature_2m: number[]; precipitation: number[]; precipitation_probability: number[]; weather_code: number[] }; daily: { time: string[]; weather_code: number[]; precipitation_probability_max: number[]; temperature_2m_max: number[]; temperature_2m_min: number[]; sunrise: string[]; sunset: string[] } }
 type WeatherCache = { weather: WeatherData }
 type PersonalSite = { name: string; url: string }
 type WeatherMetricId = 'humidity' | 'wind' | 'pressure' | 'precipitation' | 'visibility' | 'sunrise' | 'sunset' | 'uv' | 'clouds'
@@ -138,6 +138,17 @@ const weatherLabels: Record<number, string> = { 0: 'Céu limpo', 1: 'Predominant
 const WeatherIcon = ({ code, size = 24 }: { code: number; size?: number }) => code >= 95 ? <CloudRain size={size} /> : code >= 51 ? <CloudDrizzle size={size} /> : code === 0 ? <Sun size={size} /> : code <= 2 ? <CloudSun size={size} /> : <Cloud size={size} />
 const formatTime = (value: string | number | undefined) => value ? new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '--'
 const formatNumber = (value: string | number | undefined, suffix = '') => value === undefined || value === null ? '--' : `${Math.round(Number(value))}${suffix}`
+const rainRiskClass = (probability: number | undefined) => probability !== undefined && probability >= 71 ? 'rain-risk-high' : probability !== undefined && probability > 50 ? 'rain-risk-medium' : 'rain-risk-low'
+const rainRiskLabel = (probability: number | undefined) => probability === undefined ? 'indisponível' : probability >= 71 ? 'alta' : probability > 50 ? 'atenção' : 'baixa'
+const formatWeatherDateTime = (value: Date, timeZone?: string) => new Intl.DateTimeFormat('sv-SE', {
+  timeZone,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+}).format(value).replace(' ', 'T')
 const formatDay = (value: string) => new Intl.DateTimeFormat('pt-BR', { weekday: 'short' }).format(new Date(`${value}T12:00:00`)).replace('.', '')
 const getLocationKey = (value: Coordinates) => `${value.latitude.toFixed(3)}:${value.longitude.toFixed(3)}`
 const isLocationInfo = (value: unknown): value is LocationInfo => {
@@ -147,11 +158,33 @@ const isLocationInfo = (value: unknown): value is LocationInfo => {
     typeof location.city === 'string' && typeof location.state === 'string' && typeof location.country === 'string'
 }
 const isWeatherData = (value: unknown): value is WeatherData => {
-  if (!value || typeof value !== 'object') return false
-  const weather = value as Partial<WeatherData>
-  return Boolean(weather.current && typeof weather.current === 'object'
-    && weather.hourly && Array.isArray(weather.hourly.time)
-    && weather.daily && Array.isArray(weather.daily.time))
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const weather = value as Record<string, unknown>
+  const current = weather.current
+  const hourly = weather.hourly
+  const daily = weather.daily
+  const isRecord = (item: unknown): item is Record<string, unknown> =>
+    Boolean(item && typeof item === 'object' && !Array.isArray(item))
+  const isStringArray = (item: unknown): item is string[] =>
+    Array.isArray(item) && item.every((entry) => typeof entry === 'string')
+  const isNumberArray = (item: unknown): item is number[] =>
+    Array.isArray(item) && item.every((entry) => typeof entry === 'number' && Number.isFinite(entry))
+  const hasMatchingArrays = (times: string[], arrays: unknown[]) =>
+    times.length > 0 && arrays.every((array) => Array.isArray(array) && array.length === times.length)
+
+  if (!isRecord(current) || typeof current.time !== 'string' ||
+      typeof current.temperature_2m !== 'number' || !Number.isFinite(current.temperature_2m) ||
+      !isRecord(hourly) || !isStringArray(hourly.time) ||
+      !isRecord(daily) || !isStringArray(daily.time)) return false
+
+  return (weather.timezone === undefined || typeof weather.timezone === 'string') &&
+    isNumberArray(hourly.temperature_2m) && isNumberArray(hourly.precipitation) &&
+    isNumberArray(hourly.precipitation_probability) && isNumberArray(hourly.weather_code) &&
+    hasMatchingArrays(hourly.time, [hourly.temperature_2m, hourly.precipitation, hourly.precipitation_probability, hourly.weather_code]) &&
+    isNumberArray(daily.weather_code) && isNumberArray(daily.precipitation_probability_max) &&
+    isNumberArray(daily.temperature_2m_max) && isNumberArray(daily.temperature_2m_min) &&
+    isStringArray(daily.sunrise) && isStringArray(daily.sunset) &&
+    hasMatchingArrays(daily.time, [daily.weather_code, daily.precipitation_probability_max, daily.temperature_2m_max, daily.temperature_2m_min, daily.sunrise, daily.sunset])
 }
 const readFavoriteLocations = (): FavoriteLocationsState => {
   try {
@@ -1195,16 +1228,16 @@ function App() {
     setWeatherError('')
     const cacheKey = `hub-weather-v4:${coordinates.latitude.toFixed(3)}:${coordinates.longitude.toFixed(3)}`
     const cached = readPersistentCache<WeatherCache>(cacheKey)
-    const cachedWeather = cached && isWeatherData(cached.value.weather)
+    const cachedWeather = cached && cached.value && isWeatherData(cached.value.weather)
       ? { weather: cached.value.weather, timestamp: cached.timestamp }
       : null
     const cacheAge = cachedWeather ? Date.now() - cachedWeather.timestamp : Infinity
-    if (cachedWeather && cacheAge < WEATHER_OFFLINE_CACHE_TTL) {
+    if (cachedWeather && cacheAge >= 0 && cacheAge < WEATHER_OFFLINE_CACHE_TTL) {
       setWeather(cachedWeather.weather)
       setLastUpdated(new Date(cachedWeather.timestamp))
       setIsWeatherOfflineCache(!navigator.onLine)
     }
-    if (!navigator.onLine && cachedWeather && cacheAge < WEATHER_OFFLINE_CACHE_TTL) {
+    if (!navigator.onLine && cachedWeather && cacheAge >= 0 && cacheAge < WEATHER_OFFLINE_CACHE_TTL) {
       setLoadingWeather(false)
       return
     }
@@ -1222,7 +1255,7 @@ function App() {
         latitude: String(coordinates.latitude),
         longitude: String(coordinates.longitude),
       })
-      if (!forceRefresh && cachedWeather && cacheAge < WEATHER_CACHE_TTL) {
+      if (!forceRefresh && cachedWeather && cacheAge >= 0 && cacheAge < WEATHER_CACHE_TTL) {
         setLoadingWeather(false)
         return
       }
@@ -1237,18 +1270,20 @@ function App() {
           window.clearTimeout(timeout)
         }
       }
-      let response: Response | null = null
+      const requestForecast = async (url: string): Promise<WeatherData> => {
+        const response = await fetchWeatherSource(url)
+        if (!response.ok) throw new Error(`weather status ${response.status}`)
+        const payload: unknown = await response.json()
+        if (!isWeatherData(payload)) throw new Error('weather response is incomplete')
+        return payload
+      }
+      let nextWeather: WeatherData
       try {
-        response = await fetchWeatherSource(`${weatherUrl}?${params}`)
+        nextWeather = await requestForecast(`${weatherUrl}?${params}`)
       } catch {
         if (requestId !== weatherRequestId.current) return
+        nextWeather = await requestForecast(`${weatherProxyUrl}?${proxyParams}`)
       }
-      if (!response?.ok) {
-        if (requestId !== weatherRequestId.current) return
-        response = await fetchWeatherSource(`${weatherProxyUrl}?${proxyParams}`)
-      }
-      if (!response.ok) throw new Error(`weather status ${response.status}`)
-      const nextWeather = await response.json() as WeatherData
       if (requestId !== weatherRequestId.current) return
       const timestamp = Date.now()
       writePersistentCache(cacheKey, { weather: nextWeather }, timestamp)
@@ -1257,7 +1292,7 @@ function App() {
       setIsWeatherOfflineCache(false)
     } catch {
       if (requestId !== weatherRequestId.current) return
-      if (cachedWeather && Date.now() - cachedWeather.timestamp < WEATHER_OFFLINE_CACHE_TTL) {
+      if (cachedWeather && Date.now() - cachedWeather.timestamp >= 0 && Date.now() - cachedWeather.timestamp < WEATHER_OFFLINE_CACHE_TTL) {
         setWeather(cachedWeather.weather)
         setLastUpdated(new Date(cachedWeather.timestamp))
         setIsWeatherOfflineCache(!navigator.onLine)
@@ -1304,8 +1339,8 @@ function App() {
     : null
   const uvIndex = typeof current?.uv_index === 'number' ? current.uv_index : undefined
   const uvGuidance = getUvGuidance(uvIndex)
-  const hourlyIndexes = useMemo(() => weather?.hourly.time.map((time, index) => ({ time, index })).filter(({ time }) => new Date(time) >= now).slice(0, 6) || [], [weather, now])
-  const forecastNow = typeof current?.time === 'string' ? current.time : now.toISOString().slice(0, 16)
+  const forecastNow = typeof current?.time === 'string' ? current.time : formatWeatherDateTime(now, weather?.timezone)
+  const hourlyIndexes = useMemo(() => weather?.hourly.time.map((time, index) => ({ time, index })).filter(({ time }) => time >= forecastNow).slice(0, 6) || [], [weather, forecastNow])
   const futureHourlyIndexes = weather?.hourly.time
     .map((time, index) => ({ time, index }))
     .filter(({ time }) => time >= forecastNow) || []
@@ -1624,7 +1659,7 @@ function App() {
                   <AlertCircle size={17} />
                   <p>
                     <strong>Alerta de chuva forte</strong>
-                    Possível às {formatTime(weather.hourly.time[heavyRainForecast.index])}, com {formatNumber(weather.hourly.precipitation_probability[heavyRainForecast.index], '%')} de chance.
+                    Possível às {formatTime(weather.hourly.time[heavyRainForecast.index])}, com <span className={rainRiskClass(weather.hourly.precipitation_probability[heavyRainForecast.index])}>{formatNumber(weather.hourly.precipitation_probability[heavyRainForecast.index], '%')}</span> de chance.
                   </p>
                 </div>
               )}
@@ -1643,7 +1678,10 @@ function App() {
                 <span>
                   Maior chance de chuva hoje{highestRainChanceToday ? ` · às ${formatTime(highestRainChanceToday.time)}` : ''}
                 </span>
-                <strong>{formatNumber(highestRainChanceToday?.probability, '%')}</strong>
+                <strong
+                  className={rainRiskClass(highestRainChanceToday?.probability)}
+                  aria-label={`Chance de chuva ${rainRiskLabel(highestRainChanceToday?.probability)}: ${formatNumber(highestRainChanceToday?.probability, '%')}`}
+                >{formatNumber(highestRainChanceToday?.probability, '%')}</strong>
               </div>
               <div className="metric-grid">
                 {visibleWeatherMetrics.map((id) => (
@@ -1673,8 +1711,9 @@ function App() {
               <p>
                 <strong>Resumo de hoje</strong>
                 {highestRainChanceToday.probability > 0
-                  ? `Maior chance de chuva: ${formatNumber(highestRainChanceToday.probability, '%')} às ${formatTime(highestRainChanceToday.time)}.`
+                  ? <span>Maior chance de chuva: <span className={rainRiskClass(highestRainChanceToday.probability)} aria-label={`Chance ${rainRiskLabel(highestRainChanceToday.probability)}: ${formatNumber(highestRainChanceToday.probability, '%')}`}>{formatNumber(highestRainChanceToday.probability, '%')} · {rainRiskLabel(highestRainChanceToday.probability)}</span> às {formatTime(highestRainChanceToday.time)}.</span>
                   : 'Sem chuva prevista para hoje.'}
+                <small className="rain-chance-guidance">A porcentagem indica chance, não intensidade. O alerta forte considera volume de chuva ou trovoadas.</small>
               </p>
             </div>
           )}
@@ -1684,7 +1723,7 @@ function App() {
               <AlertCircle size={17} />
               <p>
                 <strong>Alerta de chuva forte</strong>
-                Possível às {formatTime(weather?.hourly.time[heavyRainForecast.index] || '')}, com {formatNumber(weather?.hourly.precipitation_probability[heavyRainForecast.index], '%')} de chance.
+                <span>Possível às {formatTime(weather?.hourly.time[heavyRainForecast.index] || '')}, com <span className={rainRiskClass(weather?.hourly.precipitation_probability[heavyRainForecast.index])} aria-label={`Chance ${rainRiskLabel(weather?.hourly.precipitation_probability[heavyRainForecast.index])}: ${formatNumber(weather?.hourly.precipitation_probability[heavyRainForecast.index], '%')}`}>{formatNumber(weather?.hourly.precipitation_probability[heavyRainForecast.index], '%')} · {rainRiskLabel(weather?.hourly.precipitation_probability[heavyRainForecast.index])}</span> de chance.</span>
               </p>
             </div>
           )}
@@ -1695,7 +1734,10 @@ function App() {
                 <span>{formatTime(time)}</span>
                 <WeatherIcon code={weather?.hourly.weather_code[index] || 0} size={21} />
                 <strong>{formatNumber(weather?.hourly.temperature_2m[index], '°')}</strong>
-                <small>{weather?.hourly.precipitation_probability[index]}% chuva</small>
+                <small
+                  className={rainRiskClass(weather?.hourly.precipitation_probability[index])}
+                  aria-label={`Chance de chuva ${rainRiskLabel(weather?.hourly.precipitation_probability[index])}: ${formatNumber(weather?.hourly.precipitation_probability[index], '%')}`}
+                >{formatNumber(weather?.hourly.precipitation_probability[index], '%')} · {rainRiskLabel(weather?.hourly.precipitation_probability[index])}</small>
               </div>
             ))}
           </div>
@@ -1717,13 +1759,14 @@ function App() {
                 <div className="day-item" key={day}>
                   <span>{index === 0 ? 'Hoje' : index === 1 ? 'Amanhã' : formatDay(day)}</span>
                   <div
-                    className={typeof rainProbability === 'number' && rainProbability >= 50 ? 'day-weather high-rain' : 'day-weather'}
+                    className={`day-weather ${rainRiskClass(rainProbability)}`}
                     title={peakRainTime ? `Probabilidade máxima de chuva às ${formatTime(peakRainTime)}` : 'Probabilidade máxima de chuva'}
-                    aria-label={`Chance de chuva: ${formatNumber(rainProbability, '%')}${peakRainTime ? `, com pico às ${formatTime(peakRainTime)}` : ''}`}
+                    aria-label={`Chance de chuva ${rainRiskLabel(rainProbability)}: ${formatNumber(rainProbability, '%')}${peakRainTime ? `, com pico às ${formatTime(peakRainTime)}` : ''}`}
                   >
                     <WeatherIcon code={weather?.daily.weather_code[index] || 0} size={21} />
                     <div className="day-rain-chance">
-                      <small className="rain-probability">{formatNumber(rainProbability, '%')} chuva</small>
+                      <small className={`rain-probability ${rainRiskClass(rainProbability)}`}>{formatNumber(rainProbability, '%')} chuva</small>
+                      <small className="rain-risk-label">Chance {rainRiskLabel(rainProbability)}</small>
                       {peakRainTime && <small className="day-rain-time">às {formatTime(peakRainTime)}</small>}
                     </div>
                   </div>
@@ -2015,7 +2058,9 @@ function App() {
                 setActiveMobileTab(id)
                 setIsPersonalizationOpen(false)
                 setIsWeatherNotificationSettingsOpen(false)
-                window.scrollTo({ top: 0, behavior: 'smooth' })
+                const appShell = document.querySelector<HTMLElement>('.android-app')
+                if (appShell) appShell.scrollTo({ top: 0, behavior: 'smooth' })
+                else window.scrollTo({ top: 0, behavior: 'smooth' })
               }}
               aria-current={activeMobileTab === id ? 'page' : undefined}
             >

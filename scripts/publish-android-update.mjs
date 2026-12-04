@@ -120,7 +120,7 @@ writeFileSync(
     versionCode: candidate.versionCode,
     url: `https://fadoco.github.io/Hub-Principal/updates/Hub-Principal.apk?v=${candidate.versionCode}`,
     sha256: candidate.fileSha256,
-    notes: '',
+    notes: 'Melhorias na previsão, acessibilidade e estabilidade das cotações.',
   }, null, 2)}\n`,
   'utf8',
 )

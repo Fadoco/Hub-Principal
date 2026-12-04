@@ -26,7 +26,7 @@ Clima, previsão do tempo, notícias e informações úteis em um só lugar. Use
 1. Abra o [site](https://fadoco.github.io/Hub-Principal/) ou instale o app pelo botão de download acima.
 2. Permita o acesso à localização para ver o clima da sua região. Se preferir, use **Ver clima em outro local** e pesquise uma cidade.
 3. No app, use a navegação inferior: **Início**, **Satélite**, **Notícias** e **Mais**.
-4. Toque em **Atualizar clima** para consultar as condições novamente. Os horários são exibidos no fuso local do dispositivo.
+4. Toque em **Atualizar clima** para consultar as condições novamente. Os horários seguem o fuso local da cidade consultada.
 5. Se ficar sem internet, alguns dados consultados anteriormente podem continuar disponíveis no aparelho.
 6. No app Android, abra **Mais → Notificações do clima**, escolha a cidade atual ou uma cidade favorita e ative os avisos. Use **Testar notificação** para conferir a aparência sem esperar o próximo envio. Permita as notificações quando o Android pedir. Os avisos não acompanham sua localização em segundo plano.
 
