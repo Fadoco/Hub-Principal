@@ -1,7 +1,7 @@
 {
-  "version": "1.3.19",
-  "versionCode": 32,
-  "url": "https://fadoco.github.io/Hub-Principal/updates/Hub-Principal.apk?v=32",
-  "sha256": "1db0d4d5bf6ebef8315dc0a36e36f211935a5bd81f2f3d0ace25b69f6ab729bb",
-  "notes": ""
+  "version": "1.3.20",
+  "versionCode": 33,
+  "url": "https://fadoco.github.io/Hub-Principal/updates/Hub-Principal.apk?v=33",
+  "sha256": "17469f89f6c3aba8c7453186d2601dd1ba88b2cb9a65b295a960146a12e4f623",
+  "notes": "Melhorias na previsão, acessibilidade e estabilidade das cotações."
 }
