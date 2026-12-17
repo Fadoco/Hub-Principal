@@ -321,6 +321,37 @@ test('explains that satellite HTTP 503 errors come from the INMET service', asyn
   await expect(page.getByRole('alert')).toContainText('erro 503')
 })
 
+test.describe('satellite image timeline', () => {
+  test.use({ timezoneId: 'America/Sao_Paulo' })
+
+  test('plays recent images from oldest to newest and shows their local time', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.route('https://apisat.inmet.gov.br/datas/**', (route) => route.fulfill({
+      json: [{ sigla: '2026-12-17T03:00:00.000Z', nome: '17/12/2026' }],
+    }))
+    await page.route('https://apisat.inmet.gov.br/horas/**', (route) => route.fulfill({
+      json: [{ sigla: '12:40' }, { sigla: '12:30' }, { sigla: '12:20' }],
+    }))
+    await page.route('https://apisat.inmet.gov.br/GOES/**', (route) => {
+      const hour = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() || '')
+      return route.fulfill({
+        json: { hora: hour, base64: 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=' },
+      })
+    })
+
+    await page.getByRole('button', { name: 'Satélite' }).click()
+
+    const timeline = page.getByRole('slider', { name: 'Escolher horário da imagem de satélite' })
+    await expect(timeline).toHaveValue('0')
+    await expect(page.locator('.satellite-current-time')).toHaveText('Imagem exibida: 09:20 (horário local)')
+
+    await timeline.focus()
+    await timeline.press('End')
+    await expect(timeline).toHaveValue('2')
+    await expect(page.locator('.satellite-current-time')).toHaveText('Imagem exibida: 09:40 (horário local)')
+  })
+})
+
 test('keeps thermal sensation inside the weather card on small Android screens', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.evaluate(() => localStorage.setItem('hub-mobile-preferences', JSON.stringify({

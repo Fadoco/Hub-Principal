@@ -241,6 +241,8 @@ h2 { color: var(--ink); font-size: 21px; font-weight: 620; letter-spacing: -.025
 .satellite-control-button svg { color: var(--teal); }
 .satellite-refreshing { animation: satellite-spin .8s linear infinite; }
 .satellite-timeline { accent-color: var(--teal); display: block; margin: 13px 0 5px; width: 100%; }
+.satellite-current-time { color: var(--muted); font-size: 11px; margin-top: -1px; text-align: right; }
+.satellite-current-time strong { color: var(--ink); font-variant-numeric: tabular-nums; }
 .satellite-attribution { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; margin-top: 9px; }
 .satellite-attribution a { color: var(--teal); text-decoration: none; }
 .satellite-attribution a:hover { text-decoration: underline; }

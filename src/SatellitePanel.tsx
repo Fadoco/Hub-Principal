@@ -32,6 +32,10 @@ async function fetchFrame(date: string, hour: string): Promise<CachedFrame> {
     `/GOES/BR/${PARAMETER}/${date}/${encodeURIComponent(hour)}`,
     new AbortController().signal,
   )
+  const imageDate = new Date(`${date}T${result.hora}:00Z`)
+  if (typeof result.hora !== 'string' || !/^\d{2}:\d{2}$/.test(result.hora) || Number.isNaN(imageDate.getTime())) {
+    throw new Error(`O INMET retornou um horário inválido para ${hour}.`)
+  }
   if (typeof result.base64 !== 'string' || !result.base64.startsWith('data:image/')) {
     throw new Error(`O INMET retornou uma imagem inválida para ${hour}.`)
   }
@@ -40,6 +44,11 @@ async function fetchFrame(date: string, hour: string): Promise<CachedFrame> {
   decodedImage.src = result.base64
   await decodedImage.decode()
   return { ...result, date }
+}
+
+function formatLocalFrameTime(frame: CachedFrame): string {
+  const imageDate = new Date(`${frame.date}T${frame.hora}:00Z`)
+  return new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(imageDate)
 }
 
 function getFrame(
@@ -110,8 +119,9 @@ export default function SatellitePanel() {
   const frameCache = useRef(new Map<string, CachedFrame>())
   const inFlightFrames = useRef(new Map<string, Promise<CachedFrame>>())
   const frameRequestQueue = useRef(Promise.resolve())
-  const visibleHours = useMemo(() => hours.slice(0, RECENT_FRAME_LIMIT), [hours])
+  const visibleHours = useMemo(() => hours.slice(0, RECENT_FRAME_LIMIT).reverse(), [hours])
   const isActive = isPanelVisible && isDocumentVisible
+  const displayedFrameTime = frame ? formatLocalFrameTime(frame) : ''
 
   useEffect(() => {
     const panel = panelRef.current
@@ -178,7 +188,7 @@ export default function SatellitePanel() {
             .map(({ sigla }) => sigla)
             .slice(0, RECENT_FRAME_LIMIT)
           setHours(hourValues)
-          setSelectedHour(hourValues[0] || '')
+          setSelectedHour(hourValues[hourValues.length - 1] || '')
           if (hourValues.length === 0) setError('Não há imagens disponíveis para essa data.')
         }
       } catch (loadError) {
@@ -194,11 +204,6 @@ export default function SatellitePanel() {
       controller.abort()
     }
   }, [refreshKey, selectedDate])
-
-  useEffect(() => {
-    if (visibleHours.length === 0) return
-    if (!visibleHours.includes(selectedHour)) setSelectedHour(visibleHours[visibleHours.length - 1])
-  }, [selectedHour, visibleHours])
 
   useEffect(() => {
     if (!selectedDate || !selectedHour) return
@@ -287,7 +292,7 @@ export default function SatellitePanel() {
           <img
             className="satellite-image"
             src={frame.base64}
-            alt={`Imagem de topo das nuvens sobre o Brasil, registrada às ${frame.hora}.`}
+            alt={`Imagem de topo das nuvens sobre o Brasil, registrada às ${displayedFrameTime}, horário local.`}
             decoding="async"
             fetchPriority="low"
           />
@@ -321,18 +326,21 @@ export default function SatellitePanel() {
       </div>
 
       {visibleHours.length > 1 && (
-        <input
-          className="satellite-timeline"
-          type="range"
-          min="0"
-          max={visibleHours.length - 1}
-          value={Math.max(0, visibleHours.indexOf(selectedHour))}
-          onChange={(event) => {
-            setSelectedHour(visibleHours[Number(event.target.value)])
-            setIsPlaying(false)
-          }}
-          aria-label="Escolher horário da imagem de satélite"
-        />
+        <>
+          <input
+            className="satellite-timeline"
+            type="range"
+            min="0"
+            max={visibleHours.length - 1}
+            value={Math.max(0, visibleHours.indexOf(selectedHour))}
+            onChange={(event) => {
+              setSelectedHour(visibleHours[Number(event.target.value)])
+              setIsPlaying(false)
+            }}
+            aria-label="Escolher horário da imagem de satélite"
+          />
+          {frame && <div className="satellite-current-time">Imagem exibida: <strong>{displayedFrameTime}</strong> (horário local)</div>}
+        </>
       )}
 
       <div className="satellite-attribution">
