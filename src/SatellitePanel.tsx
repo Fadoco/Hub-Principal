@@ -9,7 +9,8 @@ type CachedFrame = SatelliteFrame & { date: string }
 
 const API_URL = 'https://apisat.inmet.gov.br'
 const PARAMETER = 'TN'
-const FRAME_CACHE_LIMIT = 6
+const RECENT_FRAME_LIMIT = 18
+const FRAME_CACHE_LIMIT = RECENT_FRAME_LIMIT
 const ANIMATION_INTERVAL = 900
 
 async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
@@ -109,7 +110,7 @@ export default function SatellitePanel() {
   const frameCache = useRef(new Map<string, CachedFrame>())
   const inFlightFrames = useRef(new Map<string, Promise<CachedFrame>>())
   const frameRequestQueue = useRef(Promise.resolve())
-  const visibleHours = useMemo(() => [...hours].reverse(), [hours])
+  const visibleHours = useMemo(() => hours.slice(0, RECENT_FRAME_LIMIT), [hours])
   const isActive = isPanelVisible && isDocumentVisible
 
   useEffect(() => {
@@ -173,7 +174,9 @@ export default function SatellitePanel() {
       try {
         const availableHours = await getJson<SatelliteHour[]>(`/horas/GOES/BR/${PARAMETER}/${selectedDate}`, controller.signal)
         if (!disposed) {
-          const hourValues = availableHours.map(({ sigla }) => sigla)
+          const hourValues = availableHours
+            .map(({ sigla }) => sigla)
+            .slice(0, RECENT_FRAME_LIMIT)
           setHours(hourValues)
           setSelectedHour(hourValues[0] || '')
           if (hourValues.length === 0) setError('Não há imagens disponíveis para essa data.')
